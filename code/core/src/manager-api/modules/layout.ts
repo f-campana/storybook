@@ -11,7 +11,7 @@ import { global } from '@storybook/global';
 import { pick, toMerged } from 'es-toolkit/object';
 import { isEqual as deepEqual } from 'es-toolkit/predicate';
 import type { ThemeVars } from 'storybook/theming';
-import { create } from 'storybook/theming/create';
+import { create, themes } from 'storybook/theming/create';
 
 import merge from '../lib/merge';
 import type { ModuleFn } from '../lib/types';
@@ -165,6 +165,45 @@ const getRecentVisibleSizes = (layoutState: API_Layout) => {
         ? layoutState.rightPanelWidth
         : layoutState.recentVisibleSizes.rightPanelWidth,
   };
+};
+
+const PREFERS_COLOR_SCHEME_DARK = '(prefers-color-scheme: dark)';
+
+type ColorSchemeChangeListener = (event: MediaQueryListEvent) => void;
+
+type ColorSchemeMediaQueryList = {
+  addEventListener?: (type: 'change', listener: ColorSchemeChangeListener) => void;
+  removeEventListener?: (type: 'change', listener: ColorSchemeChangeListener) => void;
+  addListener?: (listener: ColorSchemeChangeListener) => void;
+  removeListener?: (listener: ColorSchemeChangeListener) => void;
+};
+
+const followSystemTheme = (configTheme: unknown) =>
+  configTheme === undefined || configTheme === themes.normal;
+
+const getMatchMedia = () => global.window?.matchMedia?.bind(global.window) ?? global.matchMedia;
+
+const subscribeToSystemThemeChanges = (onChange: () => void) => {
+  const matchMedia = getMatchMedia();
+
+  if (typeof matchMedia !== 'function') {
+    return undefined;
+  }
+
+  const mediaQuery = matchMedia(PREFERS_COLOR_SCHEME_DARK) as ColorSchemeMediaQueryList;
+  const listener: ColorSchemeChangeListener = () => onChange();
+
+  if (typeof mediaQuery.addEventListener === 'function') {
+    mediaQuery.addEventListener('change', listener);
+    return () => mediaQuery.removeEventListener?.('change', listener);
+  }
+
+  if (typeof mediaQuery.addListener === 'function') {
+    mediaQuery.addListener(listener);
+    return () => mediaQuery.removeListener?.(listener);
+  }
+
+  return undefined;
 };
 
 export const init: ModuleFn<SubAPI, SubState> = ({ store, provider, singleStory }) => {
@@ -403,7 +442,7 @@ export const init: ModuleFn<SubAPI, SubState> = ({ store, provider, singleStory 
         },
         ui: toMerged(defaultLayoutState.ui, pick(options, Object.keys(defaultLayoutState.ui))),
         selectedPanel: selectedPanel || defaultLayoutState.selectedPanel,
-        theme: theme || defaultLayoutState.theme,
+        theme: theme || create(),
       };
     },
 
@@ -497,6 +536,14 @@ export const init: ModuleFn<SubAPI, SubState> = ({ store, provider, singleStory 
       }
     },
   };
+
+  subscribeToSystemThemeChanges(() => {
+    if (!followSystemTheme(provider.getConfig().theme)) {
+      return;
+    }
+
+    store.setState({ theme: create() });
+  });
 
   const persisted = pick(store.getState(), ['layout', 'selectedPanel']);
 

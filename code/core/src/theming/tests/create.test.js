@@ -158,7 +158,8 @@ describe('themes', () => {
 
     const { themes } = await import('./../create');
 
-    expect(themes.normal).toBe(themes.light);
+    expect(themes.normal).toEqual(themes.light);
+    expect(themes.normal).not.toBe(themes.light);
   });
 
   it('should set `normal` to `dark` theme when user preference is `dark`', async () => {
@@ -166,6 +167,7 @@ describe('themes', () => {
 
     const { themes } = await import('./../create');
 
-    expect(themes.normal).toBe(themes.dark);
+    expect(themes.normal).toEqual(themes.dark);
+    expect(themes.normal).not.toBe(themes.dark);
   });
 });

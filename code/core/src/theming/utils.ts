@@ -4,8 +4,6 @@ import { global } from '@storybook/global';
 
 import { darken, lighten, rgba } from 'polished';
 
-const { window: globalWindow } = global;
-
 export const mkColor = (color: string) => ({ color });
 
 // Check if it is a string. This is for the sake of warning users
@@ -64,6 +62,8 @@ export const darkenColor = colorFactory('darken');
 // The default color scheme is light so unless the preferred color
 // scheme is set to dark we always want to use the light theme
 export const getPreferredColorScheme = () => {
+  const globalWindow = global.window;
+
   if (!globalWindow || !globalWindow.matchMedia) {
     return 'light';
   }

@@ -15,11 +15,10 @@ const themesBase: Omit<Themes, 'normal'> = {
   dark: darkThemeVars,
 };
 
-const preferredColorScheme = getPreferredColorScheme();
-
 export const themes: Themes = {
   ...themesBase,
-  normal: themesBase[preferredColorScheme],
+  // Keep `normal` value-equal to the preferred base theme while preserving reference identity.
+  normal: { ...themesBase[getPreferredColorScheme()] },
 };
 
 interface Rest {
@@ -27,11 +26,10 @@ interface Rest {
 }
 
 export const create = (
-  vars: ThemeVarsPartial = {
-    base: preferredColorScheme,
-  },
+  vars: ThemeVarsPartial = {},
   rest?: Rest
 ): ThemeVars => {
+  const preferredColorScheme = getPreferredColorScheme();
   const inherit: ThemeVars = {
     // We always inherit the preferred color scheme.
     ...themes[preferredColorScheme],

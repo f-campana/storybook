@@ -13,6 +13,69 @@ import { defaultLayoutState, init as initLayout } from '../modules/layout';
 import type { API, State } from '../root';
 import type Store from '../store';
 
+const createColorSchemeMediaQuery = ({ legacy = false } = {}) => {
+  let isDark = false;
+  let changeListener: ((event: MediaQueryListEvent) => void) | undefined;
+
+  const mediaQuery = {
+    get matches() {
+      return isDark;
+    },
+    media: '(prefers-color-scheme: dark)',
+    ...(legacy
+      ? {
+          addListener: vi.fn((listener: (event: MediaQueryListEvent) => void) => {
+            changeListener = listener;
+          }),
+          removeListener: vi.fn((listener: (event: MediaQueryListEvent) => void) => {
+            if (changeListener === listener) {
+              changeListener = undefined;
+            }
+          }),
+        }
+      : {
+          addEventListener: vi.fn(
+            (event: 'change', listener: (event: MediaQueryListEvent) => void) => {
+              if (event === 'change') {
+                changeListener = listener;
+              }
+            }
+          ),
+          removeEventListener: vi.fn(
+            (event: 'change', listener: (event: MediaQueryListEvent) => void) => {
+              if (event === 'change' && changeListener === listener) {
+                changeListener = undefined;
+              }
+            }
+          ),
+        }),
+  };
+
+  return {
+    matchMedia: vi.fn().mockImplementation(() => mediaQuery),
+    mediaQuery,
+    emitChange(nextIsDark: boolean) {
+      isDark = nextIsDark;
+      changeListener?.({ matches: nextIsDark } as MediaQueryListEvent);
+    },
+  };
+};
+
+const stubMatchMedia = (matchMedia: (query: string) => unknown) => {
+  vi.stubGlobal('matchMedia', matchMedia);
+
+  if (!globalThis.window) {
+    vi.stubGlobal('window', { matchMedia });
+    return;
+  }
+
+  Object.defineProperty(globalThis.window, 'matchMedia', {
+    configurable: true,
+    writable: true,
+    value: matchMedia,
+  });
+};
+
 describe('layout API', () => {
   let layoutApi: SubAPI;
   let store: Store;
@@ -23,6 +86,8 @@ describe('layout API', () => {
   };
 
   beforeEach(() => {
+    vi.unstubAllGlobals();
+
     currentState = {
       ...defaultLayoutState,
       selectedPanel: 'storybook/internal/action/panel',
@@ -485,6 +550,80 @@ describe('layout API', () => {
       layoutApi.setOptions({ selectedPanel: panelName });
 
       expect(getLastSetStateArgs()[0].selectedPanel).toEqual(panelName);
+    });
+  });
+
+  describe('system theme sync', () => {
+    it('should follow OS changes when manager theme is not configured', () => {
+      const colorSchemeMediaQuery = createColorSchemeMediaQuery();
+      stubMatchMedia(colorSchemeMediaQuery.matchMedia);
+
+      initLayout({
+        store,
+        provider,
+        singleStory: false,
+      } as unknown as ModuleArgs);
+
+      expect(colorSchemeMediaQuery.mediaQuery.addEventListener).toHaveBeenCalledWith(
+        'change',
+        expect.any(Function)
+      );
+
+      colorSchemeMediaQuery.emitChange(true);
+      expect(currentState.theme.base).toBe('dark');
+
+      colorSchemeMediaQuery.emitChange(false);
+      expect(currentState.theme.base).toBe('light');
+    });
+
+    it('should follow OS changes when manager theme is themes.normal', () => {
+      const colorSchemeMediaQuery = createColorSchemeMediaQuery();
+      stubMatchMedia(colorSchemeMediaQuery.matchMedia);
+      (provider.getConfig as Mock).mockReturnValue({ theme: themes.normal });
+
+      currentState.theme = themes.light;
+      initLayout({
+        store,
+        provider,
+        singleStory: false,
+      } as unknown as ModuleArgs);
+
+      colorSchemeMediaQuery.emitChange(true);
+      expect(currentState.theme.base).toBe('dark');
+    });
+
+    it('should not follow OS changes when manager theme is explicitly fixed', () => {
+      const colorSchemeMediaQuery = createColorSchemeMediaQuery();
+      stubMatchMedia(colorSchemeMediaQuery.matchMedia);
+      (provider.getConfig as Mock).mockReturnValue({ theme: themes.dark });
+
+      currentState.theme = themes.dark;
+      initLayout({
+        store,
+        provider,
+        singleStory: false,
+      } as unknown as ModuleArgs);
+      (store.setState as Mock).mockClear();
+
+      colorSchemeMediaQuery.emitChange(false);
+
+      expect(store.setState).not.toHaveBeenCalled();
+      expect(currentState.theme).toBe(themes.dark);
+    });
+
+    it('should register listener with legacy media-query APIs', () => {
+      const colorSchemeMediaQuery = createColorSchemeMediaQuery({ legacy: true });
+      stubMatchMedia(colorSchemeMediaQuery.matchMedia);
+
+      initLayout({
+        store,
+        provider,
+        singleStory: false,
+      } as unknown as ModuleArgs);
+
+      expect(colorSchemeMediaQuery.mediaQuery.addListener).toHaveBeenCalledWith(
+        expect.any(Function)
+      );
     });
   });
 
